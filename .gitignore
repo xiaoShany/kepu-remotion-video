@@ -1,0 +1,22 @@
+# 生成工程的产物（若把 init_project 的 --out 指到本仓库内）
+node_modules/
+out/
+dist/
+public/audio/
+public/beatmap.json
+src/beatmap.json
+*.mp4
+*.wav
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
