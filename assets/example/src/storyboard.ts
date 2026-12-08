@@ -22,6 +22,9 @@ export type Scene = {
   subtitle: string;    // 中文字幕（= 本段知识点陈述）
   brief: string;
   chapter: string;     // 所属章节（片头 / 4 个真相 / 结语）
+  /** 该场是否自带竖屏专属排版。写了 true 则 Film 跳过缩放容器，
+   *  由该场景组件自己按 1080×1920 排版（画面可占更大比例，内容需避开字幕区）。*/
+  portraitNative?: boolean;
 };
 
 export const SCENE_FRAMES = 120;   // 每场景 2 小节 = 4s

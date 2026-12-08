@@ -5,6 +5,14 @@
  * 用法：
  *   node init_project.mjs --topic "熵增定律" --out "D:/.../视频项目/熵增定律"
  *   node init_project.mjs --topic "墨菲定律" --out /tmp/demo --with-example
+ *   node init_project.mjs --topic "熵增定律" --out ... --orient portrait
+ *
+ * 画幅（--orient，默认 landscape）：
+ *   landscape —— 只有横屏 1920×1080 参与渲染（B 站 / YouTube / 课程）
+ *   portrait  —— 只有竖屏 1080×1920 参与渲染（小红书 / 抖音 / 视频号）
+ *   both      —— 两套 npm 脚本都保留，默认仍走横屏，需要时手动渲染另一版
+ *   工程里始终注册 4 个 composition，但 render 脚本只指向选定的那个，
+ *   另一版不会被编码，不产生额外耗时与磁盘占用。
  *
  * 行为：
  *  1. 复制 assets/template/ 的通用层（主题无关的组件、总装、全部脚本）
@@ -35,9 +43,14 @@ const TOPIC = arg('--topic', '');
 const OUT = arg('--out', '');
 const WITH_EXAMPLE = flag('--with-example');
 const FORCE = flag('--force');
+const ORIENT = arg('--orient', 'landscape');
 
 if (!TOPIC || !OUT) {
-  console.error('用法: node init_project.mjs --topic "科普定义" --out "<工程目录>" [--with-example] [--force]');
+  console.error('用法: node init_project.mjs --topic "科普定义" --out "<工程目录>" [--with-example] [--force] [--orient landscape|portrait|both]');
+  process.exit(1);
+}
+if (!['landscape', 'portrait', 'both'].includes(ORIENT)) {
+  console.error(`--orient 只能是 landscape / portrait / both，收到: ${ORIENT}`);
   process.exit(1);
 }
 const ROOT = path.resolve(OUT);
@@ -153,6 +166,9 @@ export type Scene = {
   subtitle: string;
   brief: string;
   chapter: string;
+  /** 该场是否自带竖屏专属排版。写了 true 则 Film 跳过缩放容器，
+   *  由该场景组件自己按 1080×1920 排版（画面可占更大比例，内容需避开字幕区）。*/
+  portraitNative?: boolean;
 };
 
 export const SCENE_FRAMES = 120;
@@ -260,6 +276,7 @@ export const Scene${n}: React.FC = () => {
 function placeholderMeta() {
   return {
     topic: TOPIC,
+    brand: TOPIC,
     title: `${TOPIC} · 一句话讲清一个知识点`,
     tagline: '【待填】一句反直觉钩子（15 字内）',
     motif: '【待填】本主题的具象母题：一个能画成 SVG 的物体或图形',
@@ -267,6 +284,7 @@ function placeholderMeta() {
     chapters: ['【待填】真相①', '【待填】真相②', '【待填】真相③', '【待填】真相④'],
     voice: 'zh-CN-YunyangNeural',
     pitch: '-2Hz',
+    orientation: ORIENT,
     placeholder: true,
   };
 }
@@ -287,6 +305,18 @@ function placeholderFacts() {
 // ---------------------------------------------------------------- 执行
 await mkdir(ROOT, {recursive: true});
 await cp(TEMPLATE, ROOT, {recursive: true});
+
+// 按 --orient 决定默认渲染画幅：只改 render 脚本指向的 composition。
+// 两个画幅的 composition 都注册在 Root.tsx 里，但未被指向的那个不会被编码，
+// 因此不会产生额外耗时或磁盘占用（Remotion 只渲染命令行指定的 composition）。
+if (ORIENT === 'portrait') {
+  const pkgPath = path.join(ROOT, 'package.json');
+  const pkg = JSON.parse(await readFile(pkgPath, 'utf8'));
+  pkg.scripts.render = 'remotion render MurphyFullPortrait out/film-60s.mp4 --codec=h264 --crf=18';
+  pkg.scripts['render:vo'] = 'remotion render MurphyFullVOPortrait out/film-60s-vo-raw.mp4 --codec=h264 --crf=18';
+  pkg.scripts.still = 'remotion still MurphyFullPortrait out/preview.png';
+  await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+}
 // 显式补建空目录：zip 分发时不会保留空目录，否则写 SceneN.tsx 会失败
 for (const d of ['public/audio/sfx', 'public/audio/vo', 'out', 'content',
                  'src/scenes', 'src/components', 'src']) {
@@ -311,9 +341,24 @@ if (WITH_EXAMPLE) {
   console.log('已生成占位内容层（含【待填】标记，门禁会拒绝渲染直到全部替换）');
 }
 
+// 把画幅写进 meta.json：--with-example 会覆盖 content/，所以统一在这里补
+{
+  const metaPath = path.join(ROOT, 'content', 'meta.json');
+  const meta = JSON.parse(await readFile(metaPath, 'utf8'));
+  meta.orientation = ORIENT;
+  await writeFile(metaPath, JSON.stringify(meta, null, 2) + '\n', 'utf8');
+}
+
+const ORIENT_TEXT = {
+  landscape: '横屏 1920×1080（B 站 / YouTube / 课程）',
+  portrait: '竖屏 1080×1920（小红书 / 抖音 / 视频号）',
+  both: '双画幅（默认走横屏，需要时手动出竖屏）',
+}[ORIENT];
+
 console.log(`
 ✅ 工程已建立: ${ROOT}
    主题: ${TOPIC}
+   画幅: ${ORIENT_TEXT}
    固定规格: 15 场 × 120 帧 = 1800 帧 / 60s · 128 条音效 · 120BPM 重拍对齐
 
 下一步（Agent 按 SKILL.md 的 SOP 执行）:

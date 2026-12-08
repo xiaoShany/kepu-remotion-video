@@ -8,8 +8,12 @@
     "render": "remotion render MurphyFull out/film-60s.mp4 --codec=h264 --crf=18",
     "render:vo": "remotion render MurphyFullVO out/film-60s-vo-raw.mp4 --codec=h264 --crf=18",
     "finalize:vo": "ffmpeg -y -i out/film-60s-vo-raw.mp4 -c:v copy -af loudnorm=I=-16:TP=-1.5:LRA=7 -ar 48000 -c:a aac -b:a 192k -t 60.011 out/film-60s-vo.mp4",
+    "render:portrait": "remotion render MurphyFullPortrait out/film-60s-portrait.mp4 --codec=h264 --crf=18",
+    "render:vo:portrait": "remotion render MurphyFullVOPortrait out/film-60s-vo-portrait-raw.mp4 --codec=h264 --crf=18",
+    "finalize:vo:portrait": "ffmpeg -y -i out/film-60s-vo-portrait-raw.mp4 -c:v copy -af loudnorm=I=-16:TP=-1.5:LRA=7 -ar 48000 -c:a aac -b:a 192k -t 60.011 out/film-60s-vo-portrait.mp4",
     "render:intro": "remotion render MurphyIntro out/intro-20s.mp4",
     "still": "remotion still MurphyFull out/preview.png",
+    "still:portrait": "remotion still MurphyFullVOPortrait out/preview-portrait.png",
     "table": "node tools/export_table.mjs",
     "check": "node tools/check_sync.mjs"
   },

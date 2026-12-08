@@ -47,7 +47,7 @@ S12 的正解卡、S15 的结语两行**必须在重拍B `f+60` 之前出现**�
 
 **中文字幕（storyboard.ts 的 `subtitle`）**
 - 20~30 字，一句完整陈述，能独立承担「讲解」。
-- 可含数字、公式、术语；`Subtitle.tsx` 对长句会自动收字号（>30 字 34px / >26 字 38px），但仍要尽量精炼。
+- 可含数字、公式、术语；`Subtitle.tsx` 对长句会自动收字号：**横屏** >30 字 34px / >26 字 38px；**竖屏** >26 字 43px / >20 字 47px / 其余 52px（可折 2~3 行，`subMaxW=964`）。两套阈值独立，不要混用；竖屏这层按用户核验结论**保持原定字号、不再放大**，仍要尽量精炼，折到 3 行就偏长了。
 - 相邻场次之间要有推进关系，不要并列复读同一句。
 
 **男声旁白（content/vo.json 的 `lines`，正好 15 段）**
@@ -98,6 +98,7 @@ for n in (100, 300, 500, 1000):
 ```json
 {
   "topic": "主题名",
+  "brand": "页眉左上角的英文品牌名（如 BUTTERFLY EFFECT，全大写、无撇号为宜）",
   "title": "主题名 · 一句副标",
   "tagline": "反直觉钩子（15 字内）",
   "motif": "具象母题：一个能画成 SVG 的物体或图形",
@@ -105,8 +106,13 @@ for n in (100, 300, 500, 1000):
   "chapters": ["真相①名", "真相②名", "真相③名", "真相④名"],
   "voice": "zh-CN-YunyangNeural",
   "pitch": "-2Hz",
+  "orientation": "landscape",
   "placeholder": false
 }
 ```
 
 `placeholder` 必须为 `false` 才能通过门禁。默认知性男声 `zh-CN-YunyangNeural`（Professional / Reliable）；用户要换音色时改这里，备选 `zh-CN-YunxiNeural`（偏年轻）、`zh-CN-YunjianNeural`（偏澎湃）。
+
+`orientation` 由 `init_project.mjs --orient` 自动写入，取值 `landscape` / `portrait` / `both`。它必须与 `package.json` 里 `render` / `render:vo` 指向的 composition 一致，`check_gate.mjs` 会校验；不一致说明会渲染错画幅。手改画幅时两处要一起改。
+
+`brand` 由 `Chrome.tsx` 通过 JSON import 读取，驱动全片 15 场页眉左上角的品牌文字；**换主题时必须改写**，否则会残留上个主题的名字。门禁已把它列入必填字段。

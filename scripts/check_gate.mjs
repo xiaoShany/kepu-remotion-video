@@ -4,6 +4,8 @@
  *
  *   node check_gate.mjs --out "<工程目录>"            # 渲染前：占位符清零 + 结构自洽
  *   node check_gate.mjs --out "<工程目录>" --final    # 交付前：追加成片 / 对照表 / 旁白时长
+ *   node check_gate.mjs --out "<工程目录>" --final --vo-only
+ *        # 用户只要配音版时：不检查 out/film-60s.mp4（省一轮 5~6 分钟渲染）
  *
  * 门禁是硬闸：任何一项失败都 exit 1。设计目的是防止「换了主题但漏改内容」，
  * 以及「音效同帧堆叠过多导致削波」这类只有跑完 6 分钟渲染才会暴露的问题。
@@ -15,6 +17,7 @@ const argv = process.argv.slice(2);
 const iOut = argv.indexOf('--out');
 const ROOT = iOut >= 0 ? path.resolve(argv[iOut + 1]) : process.cwd();
 const FINAL = argv.includes('--final');
+const VO_ONLY = argv.includes('--vo-only');
 
 const errors = [];
 const notes = [];
@@ -68,7 +71,7 @@ let meta = {}, vo = {}, facts = [];
 try { meta = JSON.parse(await read('content/meta.json')); } catch { errors.push('content/meta.json 不是合法 JSON'); }
 try { vo = JSON.parse(await read('content/vo.json')); } catch { errors.push('content/vo.json 不是合法 JSON'); }
 try { facts = JSON.parse(await read('content/facts.json')); } catch { errors.push('content/facts.json 不是合法 JSON'); }
-for (const k of ['topic', 'title', 'tagline', 'motif', 'outline', 'chapters', 'voice', 'pitch']) {
+for (const k of ['topic', 'brand', 'title', 'tagline', 'motif', 'outline', 'chapters', 'voice', 'pitch']) {
   ok(Boolean(meta[k]), `meta.json 缺字段: ${k}`);
 }
 ok(Array.isArray(meta.chapters) && meta.chapters.length === 4, 'meta.chapters 必须是 4 个真相名');
@@ -78,6 +81,38 @@ ok(meta.placeholder !== true, 'meta.placeholder 仍为 true');
 if (Array.isArray(vo.lines)) {
   const bad = vo.lines.filter((s) => typeof s !== 'string' || s.length < 12 || s.length > 24 || /[0-9A-Za-z%]/.test(s));
   ok(bad.length === 0, `旁白稿有 ${bad.length} 段不合规（须 12~24 字、全中文、无数字/英文）:\n    ${bad.slice(0, 5).join(' / ')}`);
+}
+
+// ---------------------------------------------------------------- 3.5 画幅一致
+// 防止「声明竖屏、脚本却渲染横屏」这类静默错误：成片看起来正常，但画幅不对，
+// 发到平台才发现，损失一整轮渲染时间。
+let pkg = {};
+try { pkg = JSON.parse(await read('package.json')); } catch { errors.push('package.json 不是合法 JSON'); }
+const orient = meta.orientation;
+if (orient) {
+  ok(['landscape', 'portrait', 'both'].includes(orient), `meta.orientation 取值非法: ${orient}`);
+  const sRender = pkg.scripts?.render ?? '';
+  const sRenderVo = pkg.scripts?.['render:vo'] ?? '';
+  if (orient === 'portrait') {
+    ok(sRender.includes('Portrait'), `orientation=portrait，但 render 未指向竖屏 composition: ${sRender}`);
+    ok(sRenderVo.includes('Portrait'), `orientation=portrait，但 render:vo 未指向竖屏 composition: ${sRenderVo}`);
+  } else if (orient === 'landscape') {
+    ok(!sRender.includes('Portrait'), `orientation=landscape，但 render 指向了竖屏: ${sRender}`);
+    ok(!sRenderVo.includes('Portrait'), `orientation=landscape，但 render:vo 指向了竖屏: ${sRenderVo}`);
+  }
+  // 竖屏：画面窗口内小字放大层必须随工程落地，否则场景注释在手机上看不清
+  if (orient === 'portrait' || orient === 'both') {
+    ok(await exists('src/portraitStageCss.ts'),
+       '竖屏工程缺 src/portraitStageCss.ts（画面窗口内小字放大 CSS）');
+    if (await exists('src/Film.tsx')) {
+      const film = await read('src/Film.tsx');
+      ok(film.includes('PORTRAIT_STAGE_CSS') && film.includes('portraitStage'),
+         'src/Film.tsx 未注入 PORTRAIT_STAGE_CSS 或未给缩放窗口加 className="portraitStage"');
+    }
+  }
+  notes.push(`画幅 ${orient}${orient === 'portrait' ? '（1080×1920）' : orient === 'landscape' ? '（1920×1080）' : '（双画幅）'}`);
+} else {
+  notes.push('meta.orientation 缺失，按横屏处理（旧工程兼容）');
 }
 
 // ---------------------------------------------------------------- 4 分镜与音效自洽
@@ -99,8 +134,10 @@ notes.push(`分镜 15 场 / 音效 ${cueFrames.length} 条 / 同帧最多 ${Math
 
 // ---------------------------------------------------------------- 5 交付产物
 if (FINAL) {
-  for (const p of ['out/film-60s.mp4', 'out/film-60s-vo.mp4', 'out/节拍与音效对照表.html',
-                   'public/audio/vo/manifest.json', 'public/beatmap.json']) {
+  const deliverables = ['out/film-60s-vo.mp4', 'out/节拍与音效对照表.html',
+                        'public/audio/vo/manifest.json', 'public/beatmap.json'];
+  if (!VO_ONLY) deliverables.push('out/film-60s.mp4');
+  for (const p of deliverables) {
     ok(await exists(p), `缺交付产物: ${p}`);
   }
   if (await exists('out/film-60s-vo.mp4')) {
@@ -114,12 +151,14 @@ if (FINAL) {
     ok(mx <= 3.65, `最长旁白 ${mx}s > 3.65s，会跨场叠加`);
     notes.push(`旁白最长 ${mx.toFixed(2)}s ≤ 3.65s`);
   }
-  notes.push('提醒：另跑 python tools/verify_vo.py 做逐帧哈希 + 语音带能量硬校验');
+  notes.push(VO_ONLY
+    ? '提醒：另跑 python tools/verify_vo.py --solo 做单版人声 + 规格硬校验'
+    : '提醒：另跑 python tools/verify_vo.py 做逐帧哈希 + 语音带能量硬校验');
 }
 
 // ---------------------------------------------------------------- 报告
 console.log('='.repeat(62));
-console.log(`科普视频交付门禁 · ${FINAL ? '交付前' : '渲染前'} · ${meta.topic || ROOT}`);
+console.log(`科普视频交付门禁 · ${FINAL ? '交付前' : '渲染前'}${VO_ONLY ? ' · 仅配音版' : ''} · ${meta.topic || ROOT}`);
 console.log('='.repeat(62));
 for (const n of notes) console.log('  · ' + n);
 if (errors.length) {

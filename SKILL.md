@@ -1,6 +1,6 @@
 ---
 name: kepu-remotion-video
-description: 把一个科普定义或概念名一步到位生成同款 Remotion 知识科普视频（1920×1080 / 30fps / 60s / 15 场景 / 120BPM 重拍对齐 / 男声知性配音 + 全中文字幕 / 每个关键动作配契合画面的乐器音效）。当用户给出「墨菲定律」「熵增定律」「奥卡姆剃刀」这类概念并要求做科普视频、知识讲解动画，或要求「按上次那个模板/风格再做一期」「做个同款视频」时，应加载本技能。也适用于需要实测固定音乐的 BPM 与重拍秒表、把重点文字出场和场景切换对齐拍点、为逐动作配乐器音效、以及产出节拍与音效对照表的 Remotion 工程任务。
+description: 把一个科普定义或概念名一步到位生成同款 Remotion 知识科普视频（横屏 1920×1080 或竖屏 1080×1920 / 30fps / 60s / 15 场景 / 120BPM 重拍对齐 / 男声知性配音 + 全中文字幕 / 每个关键动作配契合画面的乐器音效）。当用户给出「墨菲定律」「熵增定律」「奥卡姆剃刀」这类概念并要求做科普视频、知识讲解动画，或要求「按上次那个模板/风格再做一期」「做个同款视频」时，应加载本技能。也适用于需要竖屏版发小红书/抖音、实测固定音乐的 BPM 与重拍秒表、把重点文字出场和场景切换对齐拍点、为逐动作配乐器音效、以及产出节拍与音效对照表的 Remotion 工程任务。
 agent_created: true
 ---
 
@@ -16,7 +16,7 @@ agent_created: true
 
 | 项 | 值 |
 |---|---|
-| 尺寸 / 帧率 | 1920×1080 · 30fps · 16:9 |
+| 尺寸 / 帧率 | 横屏 **1920×1080** 或竖屏 **1080×1920** · 30fps · 由 `--orient` 决定 |
 | 结构 | 15 场景 × 120 帧 = **1800 帧 / 60.011s** |
 | 节奏 | 固定 BGM 一首，120 BPM；场景切换 100% 落重拍（0/4/8…56s） |
 | 场景内 | 4 个事件簇 `f+0 / f+30 / f+60 / f+90` |
@@ -39,8 +39,18 @@ agent_created: true
 运行本技能目录下的初始化器（用户级 skill 默认位于 `~/.workbuddy/skills/kepu-remotion-video/`）：
 
 ```bash
-node <skill-dir>/scripts/init_project.mjs --topic "主题名" --out "<工作区>/视频项目/主题名"
+node <skill-dir>/scripts/init_project.mjs --topic "主题名" --out "<工作区>/视频项目/主题名" --orient portrait
 ```
+
+`--orient` 决定默认渲染画幅，**只渲染指定的那一版**，另一版不参与编码（不额外耗时、不占磁盘）：
+
+| 值 | 用途 | 效果 |
+|---|---|---|
+| `landscape`（默认） | B 站 / YouTube / 课程 | `npm run render:vo` 出 1920×1080 |
+| `portrait` | 小红书 / 抖音 / 视频号 | `npm run render:vo` 直接出 1080×1920，命令与文件名不变 |
+| `both` | 两个平台都要 | 默认仍走横屏，需要时手动跑 `render:portrait` / `render:vo:portrait` |
+
+工程里始终注册 4 个 composition（横竖 × 无配音/配音），画幅由 composition 尺寸决定，`Film` 内部按 `height > width` 切换版式。`meta.orientation` 记录所选画幅，`check_gate.mjs` 会校验「声明的画幅」与「render 脚本指向的 composition」一致，防止渲染错画幅。
 
 该命令复制 `assets/template/` 的通用层，并生成带 `【待填】` 的内容层：15 场占位分镜、按 4 事件簇自动排好的 128 条音效、15 个占位场景组件、3 个 `content/*.json`。
 
@@ -53,6 +63,15 @@ node <skill-dir>/scripts/init_project.mjs --topic "主题名" --out "<工作区>
 ### 步骤 4 · 重写视觉层
 
 按 `references/scene-components.md` 逐个重写 `src/scenes/Scene1.tsx` … `Scene15.tsx`，并把 `src/components/Toast.tsx` 换成该主题的具象母题（文件名与 props 固定）。遵守 4 事件簇、delay `[0,15,30,60]`、`y 200–780` 图形区、持续运动、以及「不自己画页眉/字幕条」。
+
+场景一律按 1920×1080 坐标写，竖屏渲染时 `Film` 会自动把它等比缩进画面窗口（占竖屏 31.6%，这是 16:9 进 9:16 的几何上限），**场景组件无需改动**。
+
+竖屏字号分两层，各管各的、互不影响（用户核验后定的基线，勿再互换）：
+
+- **画面窗口内（中间动画区）**：`src/portraitStageCss.ts` 的一组分档 CSS 只作用于 `.portraitStage`，把场景内 ≤54px 的小字按原字号平滑放大（20px→32px、30px→44px、54px→59px，竖屏实际显示约 18→33px），大于 60px 的标题/大字保持原值以免撑破构图。横屏不注入这段 CSS，逐字零回归。改倍率只改这一个文件，场景组件照常按横屏习惯写 `fontSize: 20`；文件末尾还有一条 `text-wrap: balance`，用来消除定宽列内文字放大后折行产生的末行孤字。
+- **画面窗口外（页眉 / 字幕 / 底部海报区）**：按 `1080×1920` 全屏坐标重排，但**保持原定字号**（字幕 43/47/52、页眉 26/23/23、底部期号 42 / 品牌 21、进度条 4px、`PORTRAIT.subMaxW = 964`），不要放大——用户明确核验过这层保持原大小。
+
+若某场是信息密集的图表、放大后仍不可读，可在该场景内用 `useVideoConfig()` 判断 `height > width` 写竖屏专属布局，并在 `storyboard.ts` 里给该场加 `portraitNative: true`——`Film` 会跳过缩放容器，由该场景自己按 1080×1920 排版（内容需避开 `PORTRAIT.subY` 以下的字幕区）。
 
 ### 步骤 5 · 生成音频与节拍数据
 
@@ -80,15 +99,18 @@ npm run finalize:vo      # loudnorm -16 LUFS，必须含 -ar 48000 -t 60.011
 
 可选：`npm run render` 出无配音版用于逐帧哈希对比；`npm run render:intro` 出 20s 片头对比版。长编码放 D 盘并以后台任务运行，避免 C 盘空间不足导致 `SIGTERM`。
 
+**用户明确说「不需要无配音版」时**：不跑 `npm run render`，步骤 7 改用 `verify_vo.py --solo` + `check_gate.mjs --final --vo-only`，省掉一整轮 5~6 分钟渲染。此时逐帧哈希比对不适用，改由 VO 参考轨的相关性证明人声按重拍混入。
+
 ### 步骤 7 · 验收与交付
 
 ```bash
-<PY> tools/verify_vo.py                                   # 逐帧哈希 + 语音带能量硬校验
-node <skill-dir>/scripts/check_gate.mjs --out "<工程目录>" --final
+<PY> tools/verify_vo.py                                   # 双版：逐帧哈希 + 语音带能量硬校验
+<PY> tools/verify_vo.py --solo                            # 单版：VO 参考轨 + 语音带能量硬校验
+node <skill-dir>/scripts/check_gate.mjs --out "<工程目录>" --final [--vo-only]
 ffmpeg ... select + tile ...                              # 跨全片抽 15 帧做验收拼图
 ```
 
-`verify_vo.py` 必须报「两版 1800 帧 framemd5 完全一致」与「15/15 场检出人声」。把 `out/film-60s-vo.mp4` 按主题重命名后连同 `out/节拍与音效对照表.html`、验收拼图一起交付；用 `present_files` 打开。所有踩坑与修法集中在 `references/pitfalls.md`，遇到异常先查该文件。
+双版模式 `verify_vo.py` 必须报「两版 1800 帧 framemd5 完全一致」与「15/15 场检出人声」；`--solo` 模式必须报「15/15 场成片包络与 VO 参考轨吻合」。把 `out/film-60s-vo.mp4` 按主题重命名后连同 `out/节拍与音效对照表.html`、验收拼图一起交付；用 `present_files` 打开。所有踩坑与修法集中在 `references/pitfalls.md`，遇到异常先查该文件。
 
 ## 参数与开关
 
@@ -96,9 +118,12 @@ ffmpeg ... select + tile ...                              # 跨全片抽 15 帧�
 |---|---|---|
 | `--topic` | 必需 | 科普定义 / 概念名，写入 `content/meta.json` 与对照表标题 |
 | `--out` | 必需 | 新工程目录；已存在时需加 `--force` |
+| `--orient` | `landscape` | 画幅：`landscape` 1920×1080 / `portrait` 1080×1920 / `both`。会改写 `npm run render:vo` 指向的 composition，只编码选中的那一版 |
 | `--with-example` | 关 | 载入墨菲定律完整参考实现，用于验证或阅读范例 |
 | `meta.voice` | `zh-CN-YunyangNeural` | 换男声音色只改这里并重跑 `make_vo.py`；备选 `YunxiNeural`（年轻）、`YunjianNeural`（澎湃） |
-| `meta.pitch` | `-2Hz` | 略压低更沉稳 |
+| `meta.pitch` | `-2Hz` | 略压低更沉稳；用户说「音调增强 / 更明亮 / 更清亮」时改成正值（推荐 `+8Hz`，跨度明显但不发尖），改完只需重跑 `make_vo.py` 并重渲染，**画面一帧不用改** |
+| `--vo-only`（门禁） | 关 | 用户只要配音版时，`check_gate.mjs --final` 加 `--vo-only`，跳过 `out/film-60s.mp4` 检查 |
+| `--solo`（验收） | 关 | `verify_vo.py --solo` 用 15 段 VO 素材拼参考轨做单版人声硬校验，无需渲染无配音版 |
 
 ## 资源索引
 
